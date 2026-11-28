@@ -1,0 +1,46 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-local_root_password_change_me}
+      MYSQL_DATABASE: ${DB_NAME:-jobportal_db}
+      MYSQL_USER: ${DB_USERNAME:-jobportal_user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-local_db_password_change_me}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  api:
+    build: .
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:mysql://mysql:3306/${DB_NAME:-jobportal_db}
+      DB_USERNAME: ${DB_USERNAME:-jobportal_user}
+      DB_PASSWORD: ${DB_PASSWORD:-local_db_password_change_me}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?Set APP_JWT_SECRET in .env}
+      APP_JWT_EXPIRATION_MINUTES: ${APP_JWT_EXPIRATION_MINUTES:-60}
+      APP_UPLOAD_DIR: /app/uploads/resumes
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    volumes:
+      - resume_files:/app/uploads/resumes
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/actuator/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+
+volumes:
+  mysql_data:
+  resume_files:

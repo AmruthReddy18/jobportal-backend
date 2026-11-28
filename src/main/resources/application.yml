@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: jobportal
+  profiles:
+    active: dev
+  jpa:
+    open-in-view: false
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+
+app:
+  upload:
+    dir: ${APP_UPLOAD_DIR:uploads/resumes}
+    max-size-mb: 5
+
