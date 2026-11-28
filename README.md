@@ -1,59 +1,169 @@
 # Job Portal Backend
 
-A REST API for job seekers and recruiters, built with Java 21, Spring Boot 4, Spring Security, JWT, MySQL, Flyway, Docker, and Testcontainers.
+A RESTful backend for a job portal where job seekers can discover and apply for jobs, and recruiters can manage companies, job listings, and applications. Built as a personal project to demonstrate Java and Spring Boot backend development.
+
+**Developer:** Mula Venkata Amruth Reddy
 
 ## Features
 
-- Job seeker registration, BCrypt password storage, login, and stateless JWT authentication.
-- Recruiter onboarding through company creation; company and job ownership checks.
-- Job CRUD with soft deletion, job-skill relationships, dynamic filters, pagination, and sorting.
-- PDF resume upload to a persistent volume, private download, and ownership checks.
-- Job applications with duplicate protection, resume selection, and a constrained status workflow.
-- Consistent API errors, request validation, execution-time logging, OpenAPI, and health checks.
+- Job seeker registration and login with BCrypt password hashing and JWT authentication.
+- Role-based access for job seekers and recruiters, with ownership checks for recruiter-managed resources.
+- Company profiles and job listing management, including soft deletion.
+- Job search with filters, pagination, and sorting.
+- PDF resume upload, validation, private storage, and access-controlled download.
+- Job applications with duplicate prevention and a defined status workflow.
+- Flyway database migrations, consistent API errors, request validation, and execution-time logging.
+- OpenAPI/Swagger documentation and an Actuator health endpoint.
 
-## Run locally
+## Technology stack
 
-1. Install JDK 21 and Docker Desktop.
-2. Start MySQL: `docker compose up -d mysql`.
-3. Start the API from the IDE using the `dev` profile, or run `./mvnw spring-boot:run`.
-4. Open Swagger UI at `http://localhost:8080/swagger-ui/index.html`.
+- Java 21, Spring Boot 4, Maven
+- Spring Web MVC, Spring Security, Spring Data JPA, Hibernate
+- JWT, BCrypt, Bean Validation
+- MySQL 8, Flyway
+- Docker Compose
+- JUnit, Mockito, Testcontainers
+- Springdoc OpenAPI / Swagger UI
 
-The development profile uses local-only database credentials and JWT secret values. Do not reuse them outside local development.
+## Run with Docker Compose
 
-## Run the full container stack
+### Prerequisites
 
-Copy `.env.example` to `.env`, replace the example secrets, then run `docker compose up --build`. The API uses the `prod` profile, Flyway migrations, a persistent database volume, and a separate resume volume. Set `APP_JWT_SECRET` to a random value of at least 32 characters. For deployed environments, inject secrets from a secret manager and use TLS at the ingress or reverse proxy.
+- Docker Desktop with Docker Compose
+- Git, if cloning this repository
 
-## Main API flow
+### Configure environment
 
-1. Register a job seeker at `POST /api/auth/register` with `fullName`, `email`, `password`, and `role: "JOB_SEEKER"`.
-2. Login at `POST /api/auth/login`; send the returned access token as `Authorization: Bearer <token>`.
-3. A user who wants to recruit creates their company at `POST /api/companies`. That action changes the account role to `RECRUITER`; log in again to receive a token with current access.
-4. Recruiters create jobs at `POST /api/jobs`. A new job starts in `DRAFT`; set `status` to `PUBLISHED` to expose it in public search.
-5. Job seekers upload a PDF to `POST /api/resumes` as multipart form data with the key `file`.
-6. Apply at `POST /api/jobs/{jobId}/applications` with a `resumeId` and optional `coverLetter`.
-7. Recruiters review applicants at `GET /api/jobs/{jobId}/applications` and update the status at `PATCH /api/applications/{id}/status`.
+Create a `.env` file in the repository root. For example, open PowerShell in the project folder and run `notepad .env`, then add your own local values:
 
-## Search and paging
+```dotenv
+MYSQL_ROOT_PASSWORD=replace-with-a-local-root-password
+DB_NAME=jobportal_db
+DB_USERNAME=jobportal_user
+DB_PASSWORD=replace-with-a-local-database-password
+APP_JWT_SECRET=replace-with-a-random-secret-of-at-least-32-characters
+APP_JWT_EXPIRATION_MINUTES=60
+APP_PORT=8081
+```
 
-`GET /api/jobs?title=java&location=remote&type=FULL_TIME&skill=spring&page=0&size=20&sort=createdAt,desc`
+Use private values for local development. Do not commit `.env` or put real secrets in this README. `.env` is excluded by `.gitignore`.
 
-Supported employment types are `FULL_TIME`, `PART_TIME`, `CONTRACT`, `INTERNSHIP`, and `TEMPORARY`.
+### Start the application
 
-## Security behavior
+From the repository root, run:
 
-- Registration only creates job seeker accounts. A recruiter role is granted when an authenticated user creates a company profile.
-- Public job and company detail routes are read-only. Write routes require a role and services verify record ownership.
-- Resume files are restricted to PDF, limited by `APP_UPLOAD_MAX_SIZE_MB`, stored under generated UUID filenames, and downloadable by the owner or a recruiter whose job has an application using that resume.
-- Jobs are soft-deleted so application history stays in the database.
-- Applications are unique per job seeker and job. Recruiter status changes follow `APPLIED → IN_REVIEW → INTERVIEW → OFFERED → HIRED`, with rejection allowed from active review steps. Job seekers may withdraw an active application.
+```powershell
+docker compose up --build -d
+```
+
+Compose builds the Spring Boot JAR into the API image, starts MySQL, waits for the database health check, and then starts the API with the `prod` Spring profile. Flyway applies database migrations during application startup.
+
+Check container status and API logs:
+
+```powershell
+docker compose ps
+docker compose logs -f api
+```
+
+With `APP_PORT=8081`, use:
+
+- Swagger UI: <http://localhost:8081/swagger-ui/index.html>
+- Health check: <http://localhost:8081/actuator/health>
+- OpenAPI JSON: <http://localhost:8081/v3/api-docs>
+
+Stop the containers while retaining database and resume data:
+
+```powershell
+docker compose down
+```
+
+To also erase the database and uploaded resume volumes, run `docker compose down -v`.
+
+## Run Spring Boot locally
+
+Local execution uses the `dev` profile. MySQL must be running and reachable at `localhost:3306`. Start MySQL with `docker compose up -d mysql`, then provide `DB_USERNAME`, `DB_PASSWORD`, and `APP_JWT_SECRET` as environment variables in your terminal or IDE run configuration. Spring Boot does not automatically load values from `.env` when launched directly from an IDE.
+
+Run the application from PowerShell:
+
+```powershell
+./mvnw.cmd spring-boot:run
+```
+
+The local API uses port `8080` by default. Swagger UI is available at <http://localhost:8080/swagger-ui/index.html>.
+
+## Main API endpoints
+
+| Method | Endpoint | Purpose | Access |
+|---|---|---|---|
+| `POST` | `/api/auth/register` | Register a job seeker | Public |
+| `POST` | `/api/auth/login` | Log in and receive a JWT | Public |
+| `GET` | `/api/auth/me` | Get the authenticated user | Authenticated |
+| `POST` | `/api/companies` | Create a company profile and enable recruiter access | Authenticated |
+| `GET` | `/api/companies/{id}` | View a company | Public |
+| `GET`, `PUT`, `DELETE` | `/api/companies/me` | View, update, or delete your company profile | Recruiter |
+| `GET` | `/api/jobs` | Search published jobs | Public |
+| `GET` | `/api/jobs/{id}` | View a job | Public |
+| `GET` | `/api/jobs/mine` | List your jobs | Recruiter |
+| `POST`, `PUT`, `DELETE` | `/api/jobs`, `/api/jobs/{id}` | Create, update, or soft-delete jobs | Recruiter |
+| `POST` | `/api/resumes` | Upload a PDF resume (`multipart/form-data`, field `file`) | Job seeker |
+| `GET` | `/api/resumes` | List your resumes | Job seeker |
+| `GET` | `/api/resumes/{id}/download` | Download an authorized resume | Owner or eligible recruiter |
+| `DELETE` | `/api/resumes/{id}` | Delete your resume | Job seeker |
+| `POST` | `/api/jobs/{jobId}/applications` | Apply to a job with a resume ID | Job seeker |
+| `GET` | `/api/applications/mine` | List your applications | Job seeker |
+| `GET` | `/api/jobs/{jobId}/applications` | List applicants for your job | Recruiter |
+| `PATCH` | `/api/applications/{id}/status` | Update an application status | Recruiter |
+| `PATCH` | `/api/applications/{id}/withdraw` | Withdraw your application | Job seeker |
+
+For request schemas and interactive calls, open Swagger UI. Authenticated requests use `Authorization: Bearer <token>`.
+
+### Job search example
+
+```text
+GET /api/jobs?title=java&location=remote&type=FULL_TIME&skill=spring&page=0&size=20&sort=createdAt,desc
+```
+
+Employment types: `FULL_TIME`, `PART_TIME`, `CONTRACT`, `INTERNSHIP`, `TEMPORARY`.
+
+## Recruiter and seeker workflow
+
+1. Register and log in as a job seeker; use the returned JWT for authenticated calls.
+2. A user who wants recruiter access creates a company profile, then logs in again to receive a token with the recruiter role.
+3. The recruiter creates and publishes a job.
+4. The job seeker uploads a PDF resume and applies to the published job using the resume ID.
+5. The recruiter views applicants and updates application statuses.
 
 ## Tests
 
-Run `./mvnw test`. Repository integration tests use Testcontainers and require Docker to be available. Unit tests can run without Docker.
+Run the test suite from PowerShell:
 
-## Health and API docs
+```powershell
+./mvnw.cmd test
+```
 
-- Health: `/actuator/health`
-- OpenAPI JSON: `/v3/api-docs`
-- Swagger UI: `/swagger-ui/index.html`
+The repository integration tests use Testcontainers and require Docker to be available.
+
+## Project structure
+
+```text
+src/main/java/com/amruth/jobportal/
+├── auth/          # registration, login, JWT filter and services
+├── application/  # job application workflow
+├── company/      # recruiter company profiles
+├── job/          # jobs, skills, search and pagination
+├── resume/       # PDF resume upload and download
+├── user/         # users, roles and repository
+└── config/       # security, OpenAPI and application configuration
+
+src/main/resources/
+├── application*.yml
+└── db/migration/ # Flyway SQL migrations
+```
+
+## Security and scope
+
+- Keep real credentials in environment variables or a secret manager; never commit them.
+- Resume uploads are restricted to PDF files and checked for size and content signature.
+- Job and company write operations enforce recruiter ownership.
+- Application records prevent duplicate applications for the same seeker and job.
+- This is a portfolio project foundation; production deployment still requires environment-specific secrets, HTTPS, monitoring, and operational configuration.
